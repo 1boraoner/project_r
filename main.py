@@ -33,6 +33,15 @@ class PRReviewStateModel(BaseModel):
 
     triage_plan: List[FileReviewTask] = None
 
+llm = ChatGroq(
+    model="openai/gpt-oss-120b",
+    temperature=0.4,
+    max_tokens=2048,
+    reasoning_effort="medium",
+    api_key= os.getenv("GROQ_API_KEY")
+)
+
+
 async def llm_call(llm, message):
     return await llm.ainvoke(message)
 
@@ -65,13 +74,6 @@ async def triage_decision_node(state:PRReviewStateModel):
 
     return {"triage_plan":pr_triage_plans}
 
-llm = ChatGroq(
-    model="openai/gpt-oss-120b",
-    temperature=0.4,
-    max_tokens=2048,
-    reasoning_effort="medium",
-    api_key= os.getenv("GROQ_API_KEY")
-)
 
 
 dummy_workflow = StateGraph(PRReviewStateModel)
