@@ -5,8 +5,7 @@ from pprint import pprint
 import asyncio
 load_dotenv()
 
-from pydantic import BaseModel
-from typing import TypedDict, Optional, Any, Dict, List
+
 
 from git_utils import get_mock_pr_data
 
@@ -19,19 +18,7 @@ from langchain_core.messages import HumanMessage, AIMessage, AnyMessage, SystemM
 from langgraph.graph import MessagesState, START, END, StateGraph, add_messages
 
 
-class FileReviewTask(TypedDict):
-    file_name:str
-    git_diff :str
-    triage_plan: Dict[str, Any]
 
-
-
-class PRReviewStateModel(BaseModel):
-    pr_diff: Dict[str, str] # file_name: unitified git diff
-    pr_metadata: Dict[str, str] # pr_number, iteration_id, pr_owner etc.
-    repo_root: str
-
-    triage_plan: List[FileReviewTask] = None
 
 llm = ChatGroq(
     model="openai/gpt-oss-120b",
