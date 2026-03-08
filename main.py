@@ -8,7 +8,7 @@ load_dotenv()
 
 
 from git_utils import get_mock_pr_data
-
+from models.graph_models import *
 #langchain imports
 from langchain_groq import ChatGroq
 from langchain_core.prompts import PromptTemplate, ChatPromptTemplate
