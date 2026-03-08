@@ -1,6 +1,7 @@
 import os
 from dotenv import load_dotenv
 import json_repair
+import json
 from pprint import pprint
 import asyncio
 load_dotenv()
@@ -16,7 +17,8 @@ from langchain_core.messages import HumanMessage, AIMessage, AnyMessage, SystemM
 
 #langgraph imports
 from langgraph.graph import MessagesState, START, END, StateGraph, add_messages
-
+from langgraph.checkpoint.memory import InMemorySaver
+from langchain_core.runnables import RunnableConfig
 
 
 
@@ -69,17 +71,21 @@ dummy_workflow.add_node("triage_decision_node", triage_decision_node)
 dummy_workflow.add_edge(START, "triage_decision_node")
 dummy_workflow.add_edge("triage_decision_node", END)
 
-graph = dummy_workflow.compile()
 
 
 async def main():
+    memory = InMemorySaver()
+    config: RunnableConfig = {"configurable": {"thread_id": "2"}}
+    graph = dummy_workflow.compile(checkpointer=memory)
+
     state = await graph.ainvoke(PRReviewStateModel(pr_diff=get_mock_pr_data(),
                                                    pr_metadata={"PR_TITLE": "Fix and addition",
                                                                 "BRANCH_NAME": "feature branch"},
                                                    repo_root=""
-                                                   ))
-    pprint(state)
-
+                                                   ), config)
+    execution_history = list(graph.get_state_history(config))
+    with open(f"./outputs/execution_history_checkpoint_id_{config["configurable"]["thread_id"]}.json", "w") as fp:
+        json.dump(execution_history, fp, indent=4)
 
 if __name__ == "__main__":
     asyncio.run(main())
