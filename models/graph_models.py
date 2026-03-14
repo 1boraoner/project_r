@@ -1,16 +1,26 @@
 from pydantic import BaseModel
-from typing import TypedDict, Optional, Any, Dict, List
+from typing import TypedDict, Optional, Any, Dict, List, Annotated
+import operator
 
 class FileReviewTask(TypedDict):
     file_name:str
     git_diff :str
     triage_plan: Dict[str, Any]
 
+class PRData(TypedDict):
+    pr_number: int
+    title: str
+    body: str
+    state:str
+    author:str
+    head_branch:str
+    base_branch:str
+    diff:dict[str, str]
 
 
 class PRReviewStateModel(BaseModel):
-    pr_diff: Dict[str, str] # file_name: unitified git diff
-    pr_metadata: Dict[str, str] # pr_number, iteration_id, pr_owner etc.
-    repo_root: str
-
-    triage_plan: List[FileReviewTask] = None
+    owner: str
+    repo: str
+    repo_root: str = ""
+    prs: List[PRData] = []
+    triage_plan: Annotated[list[FileReviewTask], operator.add] = None
