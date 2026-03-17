@@ -1,8 +1,12 @@
 {
-  "dependencies": ["."],
+  "dockerfile_lines": [],
   "graphs": {
     "pr_agent_flow": "./main.py:pr_agent_flow",
     "context_gathering_flow": "./main.py:context_gathering_flow"
   },
-  "env": ".env"
+  "env": ".env",
+  "python_version": "3.11",
+  "dependencies": [
+    "."
+  ]
 }

@@ -75,6 +75,7 @@ def get_pr_info(owner: str, repo: str, pr_number: int, token: str = None) -> Dic
         diff[f.filename] = f.patch if f.patch else "[No Diff/Binary File]"
 
     return {
+        "pr_number": pr_number,
         "title": pr.title,
         "body": pr.body,
         "state": pr.state,

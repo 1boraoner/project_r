@@ -3,12 +3,9 @@ from typing import TypedDict, Optional, Any, Dict, List, Annotated, Literal, Uni
 import operator
 from typing import Dict as TypingDict
 
-def merge_dicts(a: TypingDict[str, str], b: TypingDict[str, str]) -> TypingDict[str, str]:
-    return {**a, **b}
-
 class TriageModel(BaseModel):
     file_name:str
-    classification:Literal['SELF_CONTAINED',  'NEEDS_LOCAL_CONTEXT',  'NEEDS_PATTERN_SEARCH']
+    classification:Literal['SELF_CONTAINED', 'NEEDS_CONTEXT']
     risk_level:Literal['LOW', 'MEDIUM', 'HIGH']
     reasoning:str
     review_focus:str
@@ -44,15 +41,18 @@ class PRData(TypedDict):
 class PRReviewStateModel(BaseModel):
     owner: str
     repo: str
+    pr_number: Optional[int] = None  # if set, fetch this specific PR; otherwise fetch latest
     repo_root: str = ""
     prs: List[PRData] = []
     triage_plan: Annotated[list[FileReviewTask], operator.add] = []
-    context_per_file: Annotated[Dict[str, str], merge_dicts] = {}
+    context_per_file: Annotated[List[Dict[str, str]], operator.add] = []
     
 
 class GrepSearches(BaseModel):
-    grep_pattern:str
-    reasoning:str
+    grep_pattern: str
+    file_glob: str           # e.g. "*.py", "src/**/*.ts" — narrows search scope
+    reasoning: str           # which part of review_focus this search serves
+    case_insensitive: bool = False
 
 class ContentGatheringStateModel(BaseModel):
     file_path:str
@@ -61,4 +61,4 @@ class ContentGatheringStateModel(BaseModel):
     grep_searches: List[GrepSearches] = []
     gathered_files: List[Dict[str, str]] = []
     final_context_to_use: str = ""
-    context_per_file: Dict[str, str] = {}  # shared key — LangGraph merges this back into parent
+    context_per_file: List[Dict[str, str]] = []  # shared key — LangGraph merges this back into parent

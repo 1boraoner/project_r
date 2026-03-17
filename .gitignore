@@ -1,4 +1,6 @@
 .env
 __pycache__/
 .idea/
-outputs/.langgraph_api/
+.langgraph_api/
+outputs/
+temp_repos/

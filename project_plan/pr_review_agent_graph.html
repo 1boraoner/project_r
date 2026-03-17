@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PR Review Agent — LangGraph Architecture</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&family=Syne:wght@400;600;800&display=swap');
+
+  :root {
+    --bg: #0a0c10;
+    --surface: #111318;
+    --border: #1e2330;
+    --border-bright: #2a3045;
+    --text: #c9d1e0;
+    --text-dim: #4a5568;
+    --text-muted: #6b7a99;
+
+    --orchestrator: #3b82f6;
+    --triage: #8b5cf6;
+    --context: #06b6d4;
+    --compact: #f59e0b;
+    --review: #10b981;
+    --synthesis: #f43f5e;
+    --state: #64748b;
+
+    --orchestrator-glow: rgba(59,130,246,0.15);
+    --triage-glow: rgba(139,92,246,0.15);
+    --context-glow: rgba(6,182,212,0.15);
+    --compact-glow: rgba(245,158,11,0.15);
+    --review-glow: rgba(16,185,129,0.15);
+    --synthesis-glow: rgba(244,63,94,0.15);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Subtle grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: 0.3;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    position: relative;
+    z-index: 1;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 40px 24px 80px;
+  }
+
+  header {
+    margin-bottom: 48px;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--orchestrator);
+    border: 1px solid rgba(59,130,246,0.3);
+    padding: 4px 10px;
+    border-radius: 3px;
+    margin-bottom: 16px;
+  }
+
+  .badge::before {
+    content: '';
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--orchestrator);
+    animation: pulse 2s infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(22px, 4vw, 36px);
+    font-weight: 800;
+    color: #fff;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+  }
+
+  h1 span { color: var(--orchestrator); }
+
+  .subtitle {
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+    letter-spacing: 0.05em;
+  }
+
+  /* ── GRAPH CANVAS ── */
+  .graph {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    position: relative;
+  }
+
+  /* Connector lines */
+  .connector {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 32px;
+    position: relative;
+  }
+
+  .connector-line {
+    width: 2px;
+    height: 100%;
+    background: linear-gradient(to bottom, var(--border-bright), var(--border-bright));
+    position: relative;
+  }
+
+  .connector-line::after {
+    content: '';
+    position: absolute;
+    bottom: -5px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 0;
+    height: 0;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 6px solid var(--border-bright);
+  }
+
+  .connector-label {
+    position: absolute;
+    left: calc(50% + 12px);
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+    text-transform: uppercase;
+  }
+
+  /* ── NODE ── */
+  .node {
+    border: 1px solid var(--border-bright);
+    border-radius: 8px;
+    background: var(--surface);
+    overflow: hidden;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    cursor: default;
+  }
+
+  .node:hover {
+    border-color: var(--accent-color, var(--border-bright));
+    box-shadow: 0 0 24px var(--accent-glow, transparent);
+  }
+
+  .node-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(255,255,255,0.02);
+  }
+
+  .node-icon {
+    width: 28px; height: 28px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+
+  .node-title {
+    flex: 1;
+  }
+
+  .node-name {
+    font-family: 'Syne', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+    letter-spacing: 0.01em;
+  }
+
+  .node-type {
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin-top: 1px;
+  }
+
+  .node-tag {
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    border-radius: 3px;
+  }
+
+  .node-body {
+    padding: 12px 16px;
+  }
+
+  .node-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.6;
+    margin-bottom: 10px;
+  }
+
+  .node-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .pill {
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 3px;
+    border: 1px solid;
+    color: var(--text-muted);
+    letter-spacing: 0.05em;
+  }
+
+  /* ── PARALLEL SECTION ── */
+  .parallel-wrapper {
+    position: relative;
+  }
+
+  .parallel-label {
+    text-align: center;
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .parallel-label::before,
+  .parallel-label::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border-bright);
+  }
+
+  .parallel-grid {
+    display: grid;
+    gap: 10px;
+  }
+
+  .parallel-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+  .parallel-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
+
+  .parallel-join {
+    margin-top: 10px;
+    text-align: center;
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .parallel-join::before,
+  .parallel-join::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border-bright);
+  }
+
+  /* ── COLOR VARIANTS ── */
+  .c-orchestrator { --accent-color: var(--orchestrator); --accent-glow: var(--orchestrator-glow); }
+  .c-orchestrator .node-icon { background: rgba(59,130,246,0.15); color: var(--orchestrator); }
+  .c-orchestrator .node-tag { background: rgba(59,130,246,0.1); color: var(--orchestrator); border-color: rgba(59,130,246,0.3); }
+  .c-orchestrator .pill { border-color: rgba(59,130,246,0.2); color: rgba(59,130,246,0.7); }
+
+  .c-triage { --accent-color: var(--triage); --accent-glow: var(--triage-glow); }
+  .c-triage .node-icon { background: rgba(139,92,246,0.15); color: var(--triage); }
+  .c-triage .node-tag { background: rgba(139,92,246,0.1); color: var(--triage); border-color: rgba(139,92,246,0.3); }
+  .c-triage .pill { border-color: rgba(139,92,246,0.2); color: rgba(139,92,246,0.7); }
+
+  .c-context { --accent-color: var(--context); --accent-glow: var(--context-glow); }
+  .c-context .node-icon { background: rgba(6,182,212,0.15); color: var(--context); }
+  .c-context .node-tag { background: rgba(6,182,212,0.1); color: var(--context); border-color: rgba(6,182,212,0.3); }
+  .c-context .pill { border-color: rgba(6,182,212,0.2); color: rgba(6,182,212,0.7); }
+
+  .c-compact { --accent-color: var(--compact); --accent-glow: var(--compact-glow); }
+  .c-compact .node-icon { background: rgba(245,158,11,0.15); color: var(--compact); }
+  .c-compact .node-tag { background: rgba(245,158,11,0.1); color: var(--compact); border-color: rgba(245,158,11,0.3); }
+  .c-compact .pill { border-color: rgba(245,158,11,0.2); color: rgba(245,158,11,0.7); }
+
+  .c-review { --accent-color: var(--review); --accent-glow: var(--review-glow); }
+  .c-review .node-icon { background: rgba(16,185,129,0.15); color: var(--review); }
+  .c-review .node-tag { background: rgba(16,185,129,0.1); color: var(--review); border-color: rgba(16,185,129,0.3); }
+  .c-review .pill { border-color: rgba(16,185,129,0.2); color: rgba(16,185,129,0.7); }
+
+  .c-synthesis { --accent-color: var(--synthesis); --accent-glow: var(--synthesis-glow); }
+  .c-synthesis .node-icon { background: rgba(244,63,94,0.15); color: var(--synthesis); }
+  .c-synthesis .node-tag { background: rgba(244,63,94,0.1); color: var(--synthesis); border-color: rgba(244,63,94,0.3); }
+  .c-synthesis .pill { border-color: rgba(244,63,94,0.2); color: rgba(244,63,94,0.7); }
+
+  /* ── STATE SCHEMA SIDEBAR ── */
+  .state-panel {
+    margin-top: 48px;
+    border: 1px solid var(--border-bright);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .state-panel-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    background: rgba(255,255,255,0.02);
+    border-bottom: 1px solid var(--border);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  .state-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 1px;
+    background: var(--border);
+  }
+
+  .state-field {
+    background: var(--surface);
+    padding: 10px 14px;
+  }
+
+  .state-field-name {
+    font-size: 11px;
+    color: #fff;
+    margin-bottom: 2px;
+  }
+
+  .state-field-type {
+    font-size: 10px;
+    color: var(--triage);
+  }
+
+  .state-field-desc {
+    font-size: 10px;
+    color: var(--text-dim);
+    margin-top: 3px;
+    line-height: 1.4;
+  }
+
+  /* ── CONDITIONAL EDGE ── */
+  .conditional-block {
+    border: 1px dashed var(--border-bright);
+    border-radius: 8px;
+    padding: 12px;
+    position: relative;
+  }
+
+  .conditional-block::before {
+    content: 'CONDITIONAL ROUTING';
+    position: absolute;
+    top: -8px;
+    left: 12px;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    color: var(--text-dim);
+    background: var(--bg);
+    padding: 0 6px;
+  }
+
+  .routing-row {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+  }
+
+  .routing-condition {
+    flex-shrink: 0;
+    width: 130px;
+    background: rgba(139,92,246,0.06);
+    border: 1px solid rgba(139,92,246,0.2);
+    border-radius: 5px;
+    padding: 8px 10px;
+    font-size: 10px;
+  }
+
+  .routing-condition-label {
+    color: var(--triage);
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    margin-bottom: 3px;
+  }
+
+  .routing-condition-desc {
+    color: var(--text-dim);
+    line-height: 1.4;
+    font-size: 9px;
+  }
+
+  .routing-arrow {
+    display: flex;
+    align-items: center;
+    color: var(--border-bright);
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+
+  .routing-target {
+    flex: 1;
+    border-radius: 5px;
+    padding: 8px 10px;
+    font-size: 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .routing-row + .routing-row { margin-top: 6px; }
+
+  /* Legend */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-top: 32px;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+
+  .legend-dot {
+    width: 8px; height: 8px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 640px) {
+    .parallel-grid.cols-3 { grid-template-columns: 1fr; }
+    .parallel-grid.cols-2 { grid-template-columns: 1fr; }
+    .routing-row { flex-direction: column; }
+    .routing-condition { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div class="badge">LangGraph Architecture</div>
+    <h1>PR Review <span>Agent</span> Graph</h1>
+    <p class="subtitle">Supervisor → Subagent pattern · Python-native search · Per-file parallelism</p>
+  </header>
+
+  <div class="graph">
+
+    <!-- INPUT NODE -->
+    <div class="node c-orchestrator">
+      <div class="node-header">
+        <div class="node-icon">⬇</div>
+        <div class="node-title">
+          <div class="node-name">PR Diff Input</div>
+          <div class="node-type">Entry Point · START</div>
+        </div>
+        <div class="node-tag">START</div>
+      </div>
+      <div class="node-body">
+        <div class="node-desc">Raw unified diff + repo metadata ingested into graph state. Initialises <code>PRReviewState</code>.</div>
+        <div class="node-pills">
+          <span class="pill">raw_diff: str</span>
+          <span class="pill">repo_root: str</span>
+          <span class="pill">pr_metadata: dict</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="connector"><div class="connector-line"></div></div>
+
+    <!-- TRIAGE NODE -->
+    <div class="node c-triage">
+      <div class="node-header">
+        <div class="node-icon">⚖</div>
+        <div class="node-title">
+          <div class="node-name">Orchestrator · Triage</div>
+          <div class="node-type">Supervisor Node · Phase 1</div>
+        </div>
+        <div class="node-tag">ORCHESTRATOR</div>
+      </div>
+      <div class="node-body">
+        <div class="node-desc">Classifies every changed file into a review tier. Layer 1 = hard rules (extensions, paths). Layer 2 = heuristic scoring. Layer 3 = LLM tie-break for ambiguous files only.</div>
+        <div class="node-pills">
+          <span class="pill">rule-based filter</span>
+          <span class="pill">heuristic scorer</span>
+          <span class="pill">LLM tie-break</span>
+          <span class="pill">→ FileReviewTask[]</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="connector">
+      <div class="connector-line"></div>
+      <span class="connector-label">triage_plan emitted</span>
+    </div>
+
+    <!-- CONDITIONAL ROUTING -->
+    <div class="conditional-block">
+      <div class="routing-row">
+        <div class="routing-condition">
+          <div class="routing-condition-label">SELF_CONTAINED</div>
+          <div class="routing-condition-desc">No external deps. Docs, configs, isolated new files.</div>
+        </div>
+        <div class="routing-arrow">→</div>
+        <div class="routing-target c-review" style="background:rgba(16,185,129,0.06);border:1px solid rgba(16,185,129,0.2);">
+          <span style="font-size:13px">⚡</span>
+          <span style="color:var(--review);font-size:10px;font-weight:600;">Skip to Review Agents directly</span>
+        </div>
+      </div>
+      <div class="routing-row">
+        <div class="routing-condition">
+          <div class="routing-condition-label">NEEDS_LOCAL_CONTEXT</div>
+          <div class="routing-condition-desc">Types, interfaces, parent classes needed.</div>
+        </div>
+        <div class="routing-arrow">→</div>
+        <div class="routing-target" style="background:rgba(6,182,212,0.06);border:1px solid rgba(6,182,212,0.2);">
+          <span style="font-size:13px">🔍</span>
+          <span style="color:var(--context);font-size:10px;font-weight:600;">Symbol Resolution Agent only</span>
+        </div>
+      </div>
+      <div class="routing-row">
+        <div class="routing-condition">
+          <div class="routing-condition-label">NEEDS_PATTERN_SEARCH</div>
+          <div class="routing-condition-desc">API change, shared util, auth — blast radius unknown.</div>
+        </div>
+        <div class="routing-arrow">→</div>
+        <div class="routing-target" style="background:rgba(6,182,212,0.06);border:1px solid rgba(6,182,212,0.2);">
+          <span style="font-size:13px">🌐</span>
+          <span style="color:var(--context);font-size:10px;font-weight:600;">All context subagents</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="connector">
+      <div class="connector-line"></div>
+      <span class="connector-label">parallel fan-out</span>
+    </div>
+
+    <!-- CONTEXT GATHERING -->
+    <div class="parallel-wrapper">
+      <div class="parallel-label">Phase 2 — Context Gathering Subgraph (parallel)</div>
+      <div class="parallel-grid cols-3">
+
+        <div class="node c-context">
+          <div class="node-header">
+            <div class="node-icon">🌳</div>
+            <div class="node-title">
+              <div class="node-name">AST Search Agent</div>
+              <div class="node-type">Subagent · ast-grep + ast</div>
+            </div>
+          </div>
+          <div class="node-body">
+            <div class="node-desc">Generates ast-grep YAML rules or uses Python <code>ast</code> module. Inner loop: generate → run → refine. Finds callers, usages, interface implementors.</div>
+            <div class="node-pills">
+              <span class="pill">ast-grep</span>
+              <span class="pill">python ast</span>
+              <span class="pill">inner retry loop</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="node c-context">
+          <div class="node-header">
+            <div class="node-icon">🔗</div>
+            <div class="node-title">
+              <div class="node-name">Symbol Resolution</div>
+              <div class="node-type">Subagent · pathlib + re</div>
+            </div>
+          </div>
+          <div class="node-body">
+            <div class="node-desc">Resolves type definitions, parent classes, imported interfaces. Pure Python — <code>pathlib</code> + <code>re</code>. Cross-platform. No binary deps.</div>
+            <div class="node-pills">
+              <span class="pill">pathlib</span>
+              <span class="pill">re</span>
+              <span class="pill">import graph</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="node c-context">
+          <div class="node-header">
+            <div class="node-icon">📜</div>
+            <div class="node-title">
+              <div class="node-name">Git History Agent</div>
+              <div class="node-type">Subagent · optional</div>
+            </div>
+          </div>
+          <div class="node-body">
+            <div class="node-desc">Fetches recent commits + blame for changed files. Surfaces the <em>why</em> behind existing code to inform review judgment.</div>
+            <div class="node-pills">
+              <span class="pill">git blame</span>
+              <span class="pill">git log</span>
+              <span class="pill">optional</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+      <div class="parallel-join">fan-in · context_summaries assembled</div>
+    </div>
+
+    <div class="connector">
+      <div class="connector-line"></div>
+      <span class="connector-label">raw context → compact</span>
+    </div>
+
+    <!-- COMPACTION NODE -->
+    <div class="node c-compact">
+      <div class="node-header">
+        <div class="node-icon">🗜</div>
+        <div class="node-title">
+          <div class="node-name">Context Compaction</div>
+          <div class="node-type">Node · Phase 3 · Per-file parallel</div>
+        </div>
+        <div class="node-tag">COMPACTOR</div>
+      </div>
+      <div class="node-body">
+        <div class="node-desc">LLM call per file with a strict token budget (≤500 tokens). Produces a <code>ContextSummary</code> — structured, token-bounded, reviewer-ready. Runs parallel per file before aggregation.</div>
+        <div class="node-pills">
+          <span class="pill">token budget enforcement</span>
+          <span class="pill">→ ContextSummary</span>
+          <span class="pill">change_type</span>
+          <span class="pill">blast_radius_risk</span>
+          <span class="pill">relevant_callers[]</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="connector">
+      <div class="connector-line"></div>
+      <span class="connector-label">parallel fan-out per file</span>
+    </div>
+
+    <!-- REVIEW AGENTS -->
+    <div class="parallel-wrapper">
+      <div class="parallel-label">Phase 4 — Review Agents (parallel per file)</div>
+      <div class="parallel-grid cols-3">
+
+        <div class="node c-review">
+          <div class="node-header">
+            <div class="node-icon">🔒</div>
+            <div class="node-title">
+              <div class="node-name">Security Reviewer</div>
+              <div class="node-type">Specialist Subagent</div>
+            </div>
+          </div>
+          <div class="node-body">
+            <div class="node-desc">Auth, input validation, SQL injection, crypto usage, permission checks, secrets in diff.</div>
+            <div class="node-pills">
+              <span class="pill">auth</span>
+              <span class="pill">crypto</span>
+              <span class="pill">injection</span>
+              <span class="pill">secrets</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="node c-review">
+          <div class="node-header">
+            <div class="node-icon">🧠</div>
+            <div class="node-title">
+              <div class="node-name">Logic Reviewer</div>
+              <div class="node-type">Specialist Subagent</div>
+            </div>
+          </div>
+          <div class="node-body">
+            <div class="node-desc">Correctness, edge cases, algorithm analysis, error handling, race conditions, null safety.</div>
+            <div class="node-pills">
+              <span class="pill">correctness</span>
+              <span class="pill">edge cases</span>
+              <span class="pill">error handling</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="node c-review">
+          <div class="node-header">
+            <div class="node-icon">📐</div>
+            <div class="node-title">
+              <div class="node-name">API Contract Reviewer</div>
+              <div class="node-type">Specialist Subagent</div>
+            </div>
+          </div>
+          <div class="node-body">
+            <div class="node-desc">Breaking changes, backwards compatibility, signature changes, deprecations, consumer impact from blast radius data.</div>
+            <div class="node-pills">
+              <span class="pill">breaking changes</span>
+              <span class="pill">semver</span>
+              <span class="pill">consumers</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+      <div class="parallel-join">fan-in · file_reviews assembled</div>
+    </div>
+
+    <div class="connector">
+      <div class="connector-line"></div>
+      <span class="connector-label">all file_reviews → synthesis</span>
+    </div>
+
+    <!-- SYNTHESIS NODE -->
+    <div class="node c-synthesis">
+      <div class="node-header">
+        <div class="node-icon">✦</div>
+        <div class="node-title">
+          <div class="node-name">Synthesis Node</div>
+          <div class="node-type">Aggregator · Phase 5</div>
+        </div>
+        <div class="node-tag">AGGREGATOR</div>
+      </div>
+      <div class="node-body">
+        <div class="node-desc">Collects all per-file reviews. Deduplicates overlapping findings. Scores severity. Structures final PR comment with MUST_FIX / SUGGESTION / NITPICK tiers.</div>
+        <div class="node-pills">
+          <span class="pill">deduplication</span>
+          <span class="pill">severity scoring</span>
+          <span class="pill">MUST_FIX</span>
+          <span class="pill">SUGGESTION</span>
+          <span class="pill">NITPICK</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="connector">
+      <div class="connector-line"></div>
+    </div>
+
+    <!-- OUTPUT NODE -->
+    <div class="node c-orchestrator">
+      <div class="node-header">
+        <div class="node-icon">⬆</div>
+        <div class="node-title">
+          <div class="node-name">GitHub PR Comment</div>
+          <div class="node-type">Output · END</div>
+        </div>
+        <div class="node-tag">END</div>
+      </div>
+      <div class="node-body">
+        <div class="node-desc">Structured review posted as PR comment / review via GitHub API. Acts as merge gate (required status check).</div>
+        <div class="node-pills">
+          <span class="pill">final_review: FinalReviewOutput</span>
+          <span class="pill">GitHub API</span>
+          <span class="pill">merge gate</span>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /graph -->
+
+  <!-- STATE SCHEMA -->
+  <div class="state-panel">
+    <div class="state-panel-header">
+      <span>⬡</span> PRReviewState — TypedDict
+    </div>
+    <div class="state-grid">
+      <div class="state-field">
+        <div class="state-field-name">pr_diff</div>
+        <div class="state-field-type">str</div>
+        <div class="state-field-desc">Raw unified diff from GitHub</div>
+      </div>
+      <div class="state-field">
+        <div class="state-field-name">repo_root</div>
+        <div class="state-field-type">str</div>
+        <div class="state-field-desc">Absolute path to cloned repo in pod</div>
+      </div>
+      <div class="state-field">
+        <div class="state-field-name">triage_plan</div>
+        <div class="state-field-type">list[FileReviewTask]</div>
+        <div class="state-field-desc">Per-file classification from Phase 1</div>
+      </div>
+      <div class="state-field">
+        <div class="state-field-name">context_summaries</div>
+        <div class="state-field-type">dict[str, ContextSummary]</div>
+        <div class="state-field-desc">file_path → compacted context</div>
+      </div>
+      <div class="state-field">
+        <div class="state-field-name">file_reviews</div>
+        <div class="state-field-type">dict[str, FileReview]</div>
+        <div class="state-field-desc">file_path → reviewer output</div>
+      </div>
+      <div class="state-field">
+        <div class="state-field-name">final_review</div>
+        <div class="state-field-type">FinalReviewOutput</div>
+        <div class="state-field-desc">Synthesised, tiered, ready to post</div>
+      </div>
+      <div class="state-field">
+        <div class="state-field-name">errors</div>
+        <div class="state-field-type">list[str]</div>
+        <div class="state-field-desc">Non-fatal errors accumulated</div>
+      </div>
+      <div class="state-field">
+        <div class="state-field-name">retry_count</div>
+        <div class="state-field-type">int</div>
+        <div class="state-field-desc">Per-node retry tracking</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LEGEND -->
+  <div class="legend">
+    <div class="legend-item"><div class="legend-dot" style="background:var(--orchestrator)"></div>Orchestrator / IO</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--triage)"></div>Triage / Routing</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--context)"></div>Context Subagents</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--compact)"></div>Compaction</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--review)"></div>Review Specialists</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--synthesis)"></div>Synthesis / Aggregation</div>
+    <div class="legend-item" style="margin-left:auto;">
+      <span style="font-size:10px;color:var(--text-dim);letter-spacing:0.05em;">Dashed border = conditional edge · Double bar = parallel fan-out/in</span>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
