@@ -4,3 +4,4 @@ __pycache__/
 .langgraph_api/
 outputs/
 temp_repos/
+encodings/
